@@ -1,0 +1,43 @@
+# One command to run everything:  docker compose up --build
+#   App + API:        http://localhost:8080
+#   Swagger UI:       http://localhost:8080/swagger-ui.html
+#   Fake email inbox: http://localhost:8025   (Mailpit catches the confirmation emails)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: booking
+      POSTGRES_USER: booking
+      POSTGRES_PASSWORD: booking
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U booking -d booking"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "8025:8025"   # web inbox
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/booking
+      DB_USERNAME: booking
+      DB_PASSWORD: booking
+      EMAIL_MODE: SMTP
+      MAIL_HOST: mailpit
+      MAIL_PORT: 1025
+    ports:
+      - "8080:8080"
+
+volumes:
+  db-data:

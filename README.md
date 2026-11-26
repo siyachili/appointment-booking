@@ -1,0 +1,223 @@
+# Branch Appointment Booking
+
+A full-stack application for customers to book an appointment at a bank branch.
+
+- Customers choose a **branch**, a **date** and a free **time slot**, then enter their details.
+- When the booking succeeds, the customer gets a **confirmation email**. The email is simulated: it lands in a local fake inbox.
+- A slot **can never be double-booked**. The database enforces this, so it holds even when many requests arrive at the same moment.
+- Customers can **look up and cancel** a booking with their reference number and email address. A cancelled slot becomes free again.
+
+| Booking form | Confirmation | Manage booking |
+|---|---|---|
+| ![Booking form](docs/screenshots/1-booking-form.png) | ![Confirmation](docs/screenshots/2-confirmation.png) | ![Cancelled](docs/screenshots/3-manage-cancelled.png) |
+
+**Tech stack:** Java 21, Spring Boot 4, Spring Data JPA (Hibernate), PostgreSQL 16, Flyway, React 19, TypeScript, Vite, JUnit 5, Testcontainers, Vitest, React Testing Library, Docker.
+
+---
+
+## 1. Quick start (Docker)
+
+Requirements: Docker with Docker Compose.
+
+```bash
+docker compose up --build
+```
+
+| What | URL |
+|---|---|
+| Web app | http://localhost:8080 |
+| API docs (Swagger UI) | http://localhost:8080/swagger-ui.html |
+| Fake email inbox (Mailpit) | http://localhost:8025 |
+| Health check | http://localhost:8080/actuator/health |
+
+Compose starts three containers:
+
+- `db` runs PostgreSQL.
+- `mailpit` is a fake SMTP server with a web inbox.
+- `app` is this application.
+
+On first start, Flyway creates the tables and loads 5 sample branches. To stop and delete the data, run `docker compose down -v`.
+
+### Using only the Dockerfile
+
+The root `Dockerfile` builds the whole project into one image: the React app is bundled inside the Spring Boot jar. The container needs a PostgreSQL database:
+
+```bash
+docker build -t appointment-booking .
+docker run -p 8080:8080 \
+  -e DB_URL=jdbc:postgresql://host.docker.internal:5432/booking \
+  -e DB_USERNAME=booking -e DB_PASSWORD=booking \
+  appointment-booking
+```
+
+## 2. Running the tests
+
+| Part | Command | What it needs |
+|---|---|---|
+| Backend | `cd backend && ./mvnw verify` | Java 21 and a running Docker (Testcontainers starts a real PostgreSQL) |
+| Frontend | `cd frontend && npm ci && npm test` | Node 22 |
+
+What is tested:
+
+- **`BookingRulesTest`** (unit test, no Spring) covers the date and time rules: building the slot grid, closed days, the booking window, times off the grid, and slots that have already passed.
+- **`BookingApiIntegrationTest`** calls the REST API against a real PostgreSQL. It checks status codes and JSON, validation errors, 409 on a taken slot, lookup and cancel, re-booking a cancelled slot, and that an email goes out only for successful bookings.
+- **`DoubleBookingConcurrencyTest`** has 20 threads book the same slot at the same instant. It asserts that **exactly one** succeeds and the database holds one row.
+- **Frontend tests** cover the booking flow, refreshing the slots after a 409, showing field errors, look up and cancel, and the slot picker states.
+
+The GitHub Actions workflow in `.github/workflows/ci.yml` runs all of these on every push.
+
+## 3. Running locally without Docker (for development)
+
+```bash
+# 1. A database (any PostgreSQL 16 works; this one-liner uses Docker)
+docker run -d --name booking-db -p 5432:5432 \
+  -e POSTGRES_DB=booking -e POSTGRES_USER=booking -e POSTGRES_PASSWORD=booking postgres:16-alpine
+
+# 2. Backend on :8080 (emails are printed to the log by default)
+cd backend && ./mvnw spring-boot:run
+
+# 3. Frontend on :5173 with hot reload (calls to /api are proxied to :8080)
+cd frontend && npm install && npm run dev
+```
+
+### Configuration (environment variables)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DB_URL` / `DB_USERNAME` / `DB_PASSWORD` | `jdbc:postgresql://localhost:5432/booking`, `booking`, `booking` | Database connection |
+| `EMAIL_MODE` | `LOG` | `LOG` prints emails to the log. `SMTP` sends them through `MAIL_HOST:MAIL_PORT`. |
+| `MAIL_HOST` / `MAIL_PORT` / `MAIL_FROM` | `localhost`, `1025`, `appointments@example.co.za` | SMTP settings |
+| `APP_TIME_ZONE` | `Africa/Johannesburg` | Time zone that decides what "today" and "now" are |
+| `BOOKING_MAX_DAYS_AHEAD` | `30` | How far ahead customers may book |
+
+---
+
+## 4. API
+
+All errors use one JSON format ([RFC 9457 problem details](https://www.rfc-editor.org/rfc/rfc9457)):
+`{"status": 409, "title": "Slot unavailable", "detail": "This time slot has just been booked..."}`.
+Validation errors add an `errors` object (`{"customerEmail": "Please enter a valid email address."}`).
+
+| Method & path | Purpose | Success | Errors |
+|---|---|---|---|
+| `GET /api/branches` | List branches with opening hours | 200 | |
+| `GET /api/branches/{id}` | One branch | 200 | 404 |
+| `GET /api/branches/{id}/slots?date=2026-12-08` | Slots for a day, each with `available: true/false` | 200 | 404, 422 (date outside booking window) |
+| `POST /api/bookings` | Create a booking | 201 | 400 (validation), 404 (branch), **409 (slot taken)**, 422 (closed / past / not a valid time) |
+| `POST /api/bookings/lookup` | Find a booking by `reference` + `email` | 200 | 404 |
+| `POST /api/bookings/{reference}/cancel` | Cancel (body: `email`) | 200 | 404, 422 (already cancelled / in the past) |
+
+Example:
+
+```bash
+curl -X POST http://localhost:8080/api/bookings -H 'Content-Type: application/json' -d '{
+  "branchId": 1, "date": "2026-12-08", "startTime": "09:30",
+  "customerName": "Thandi Mokoena", "customerEmail": "thandi@example.com",
+  "customerPhone": "0821234567", "reason": "Open a savings account"
+}'
+```
+
+---
+
+## 5. Architecture
+
+```
+ Browser (React SPA)
+      │  JSON over HTTP  (/api/...)
+      ▼
+┌──────────────────────── Spring Boot application ────────────────────────┐
+│  Controllers      BranchController, SlotController, BookingController   │  HTTP + validation only
+│        │                                                                │
+│  Services         BranchService, SlotService, BookingService            │  use cases, transactions
+│        │          BookingRules (date/time rules, pure Java)             │
+│        │                                                                │
+│  Repositories     BranchRepository, BookingRepository (Spring Data JPA) │  database access
+│        │                                                                │
+│  Events ──after commit──▶ BookingEmailListener ──@Async──▶ EmailService │  confirmation email
+└────────┼────────────────────────────────────────────────────────┼───────┘
+         ▼                                                        ▼
+   PostgreSQL (schema by Flyway)                         SMTP → Mailpit (fake inbox)
+```
+
+The code is organised **by feature**, and each package has its own layers:
+
+```
+backend/src/main/java/za/co/capitec/booking/
+├── branch/         Branch + OpeningHours entities, repository, service, controller
+├── booking/        Booking entity, BookingRules, SlotService, BookingService, controllers, DTOs, events
+├── notification/   BookingEmailListener (reacts to events), EmailService (builds/sends email)
+├── common/         Exceptions + ApiExceptionHandler (exceptions → HTTP status + JSON)
+└── config/         Typed settings (AppProperties), Clock, @Async, SPA route forwarding
+backend/src/main/resources/db/migration/   V1 schema, V2 sample branches
+frontend/src/
+├── api/            client.ts (fetch wrapper, ApiError) and types.ts (mirror of the Java DTOs)
+├── pages/          BookingPage, ManageBookingPage
+└── components/     SlotPicker, BookingDetails
+```
+
+### Data model
+
+```
+branch (id, code, name, address, city, slot_duration_minutes)
+  └── branch_opening_hours (branch_id, day_of_week 1-7, open_time, close_time)   -- no row = closed that day
+  └── booking (id, reference, branch_id, appointment_date, start_time, end_time,
+               customer_name, customer_email, customer_phone, reason,
+               status CONFIRMED|CANCELLED, created_at, cancelled_at, version)
+
+UNIQUE INDEX ux_booking_active_slot ON booking (branch_id, appointment_date, start_time)
+  WHERE status = 'CONFIRMED'
+```
+
+### Request flow: creating a booking
+
+1. `BookingController` receives the JSON. `@Valid` checks the fields (name, email, phone format, and so on). A failure returns **400**.
+2. `BookingService.createBooking` starts a **database transaction** and loads the branch.
+3. `BookingRules.requireBookableSlot` checks the date and time. The date must fall between today and 30 days ahead, the branch must be open that day, the time must be on the slot grid, and the slot must not have passed. A failure returns **422**.
+4. The service builds a `Booking` with status `CONFIRMED` and a random reference, then runs `saveAndFlush`, which sends the INSERT.
+5. If PostgreSQL rejects the INSERT because of `ux_booking_active_slot`, someone already holds that slot. The service throws `SlotUnavailableException` and the API returns **409**.
+6. On success the service publishes a `BookingConfirmedEvent` and returns **201** with the booking.
+7. **After the transaction commits**, `BookingEmailListener` sends the confirmation email on a background thread.
+
+---
+
+## 6. Key design decisions (and why)
+
+**1. The database prevents double-booking, not the application code.**
+A common bug is "check if the slot is free, then insert". Two requests can both pass the check before either one inserts, and that race gets worse with several app instances. Instead, a **partial unique index** on `(branch_id, appointment_date, start_time) WHERE status = 'CONFIRMED'` makes a second confirmed booking for the same slot impossible. The application just inserts and turns the unique violation into a friendly 409. The index is *partial*, so cancelled bookings don't count and a cancelled slot can be booked again. `DoubleBookingConcurrencyTest` proves this works under real concurrency.
+*Alternatives considered:* pessimistic locking (`SELECT ... FOR UPDATE`) needs a row to lock, and that row doesn't exist yet. A `synchronized` block in Java only works with one app instance. The unique index is the simplest option that is correct.
+
+**2. Slots are calculated, not stored.**
+Each branch has weekly opening hours and a slot length (30 minutes). The free slots for a day are the slot grid minus the confirmed bookings minus the times that have passed. A `time_slot` table would need a job to create rows for every branch, every day, ahead of time. Calculating the slots avoids that, and changing opening hours takes effect immediately.
+
+**3. One customer per slot per branch.**
+This keeps the rules and the constraint easy to reason about. To support several consultants per branch, add a `consultant_id` (or a `seat` number) column to the booking and to the unique index.
+
+**4. The email is sent after commit, asynchronously, and on a best-effort basis.**
+`@TransactionalEventListener(AFTER_COMMIT)` means no email goes out for a booking that rolled back. `@Async` means a slow or broken mail server can't delay or fail the booking. If sending fails, the error is logged. In production I would use a **transactional outbox** (store the email in the same transaction, and a worker sends and retries it) so no email is ever lost.
+
+**5. Customers find bookings by reference plus email.**
+There are no customer accounts in scope, so a booking is found by its reference **and** the email used to book it. A wrong reference and a wrong email give the same 404, so nobody can probe which references exist. Both values go in the POST **body**, not the URL, so personal data stays out of access logs. References are 8 characters drawn from a `SecureRandom` over an alphabet without look-alike characters (no 0/O or 1/I/L), which makes them hard to guess and easy to read out over the phone.
+
+**6. Time is explicit.**
+All "today" and "now" decisions use the `Africa/Johannesburg` time zone through an injected `java.time.Clock`. This prevents bugs when the server runs in UTC. Tests also fix the clock, so they never depend on the day they run.
+
+**7. Errors follow one consistent contract.**
+Every error is a problem-details JSON. The status codes have distinct meanings: 400 means the input is malformed, 404 means not found, 409 means the slot was taken by someone else, and 422 means the request is valid but breaks a business rule. The frontend shows the `detail` message directly, and on a 409 it reloads the slots.
+
+**8. Flyway owns the schema.**
+Flyway creates the schema from versioned SQL files, and Hibernate only *validates* it (`ddl-auto: validate`). Schema changes are reviewed and repeatable, and the constraints are visible in plain SQL.
+
+**9. One deployable unit.**
+The Dockerfile builds React, puts it in the Spring Boot jar, and serves everything from one origin. That leaves one container to run and no CORS configuration. The runtime image is a small JRE image running as a non-root user, with a health check.
+
+**10. Tests use a real database.**
+The double-booking guarantee lives in PostgreSQL, so the integration tests use **Testcontainers** with real PostgreSQL rather than an in-memory H2 database, which would behave differently.
+
+### What I would add for a real production release
+
+- **Staff/admin side** with authentication (Spring Security + the bank's identity provider) to manage branches, opening hours and holidays, and to see the day's bookings.
+- **Transactional outbox** for guaranteed email or SMS delivery, and appointment reminders.
+- **Rate limiting** and bot protection (CAPTCHA) on booking and lookup.
+- Public holidays and branch closures, per-branch time zones, and capacity for several consultants.
+- Metrics and tracing (Micrometer + OpenTelemetry), structured JSON logs, and secrets from a vault instead of environment variables.
+- POPIA compliance: a data retention policy for customer details, and masking personal data in logs.
