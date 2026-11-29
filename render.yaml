@@ -1,0 +1,26 @@
+# Render "Blueprint": tells Render how to run the live demo (https://render.com/docs/blueprint-spec).
+# Render builds the same Dockerfile used locally. The database is a free Neon PostgreSQL instance,
+# so the three DB_* values are secrets you paste into the Render dashboard (sync: false = not stored here).
+services:
+  - type: web
+    name: appointment-booking
+    runtime: docker
+    plan: free
+    region: frankfurt   # closest Render region to South Africa
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /actuator/health/readiness
+    envVars:
+      - key: PORT
+        value: "8080"   # the port the app listens on (Render routes traffic to it)
+      - key: DB_URL
+        sync: false     # e.g. jdbc:postgresql://<neon-host>/neondb?sslmode=require
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: EMAIL_MODE
+        value: LOG      # no mail server in the demo: confirmation emails are written to the Render logs
+      - key: JAVA_TOOL_OPTIONS
+        value: -Xmx256m -XX:+UseSerialGC   # keep the JVM inside the free plan's 512 MB of memory
+      - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
+        value: "5"      # a small demo does not need the default 10 database connections

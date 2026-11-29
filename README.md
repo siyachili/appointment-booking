@@ -50,6 +50,18 @@ docker run -p 8080:8080 \
   appointment-booking
 ```
 
+### Hosting a live demo (Render + Neon, free tiers)
+
+The same `Dockerfile` runs on [Render](https://render.com). `render.yaml` describes the service, and the database is a free [Neon](https://neon.tech) PostgreSQL instance.
+
+1. In Neon, create a project and copy its connection details.
+2. In Render, choose **New > Blueprint**, select this repository, and fill in the three secrets:
+   - `DB_URL`: `jdbc:postgresql://<neon-host>/<database>?sslmode=require`
+   - `DB_USERNAME` and `DB_PASSWORD`: the Neon user and password.
+3. Render builds the image and starts the app. Flyway creates the tables on first start.
+
+In the demo, confirmation emails are written to the Render logs (`EMAIL_MODE=LOG`). A free Render service sleeps after 15 minutes without traffic, so the first request after a pause takes about a minute.
+
 ## 2. Running the tests
 
 | Part | Command | What it needs |
