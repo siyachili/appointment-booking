@@ -18,6 +18,8 @@ services:
         sync: false
       - key: DB_PASSWORD
         sync: false
+      - key: ADMIN_PASSWORD
+        sync: false     # password for the admin pages; the public demo must never use the default
       - key: EMAIL_MODE
         value: LOG      # no mail server in the demo: confirmation emails are written to the Render logs
       - key: JAVA_TOOL_OPTIONS
