@@ -1,4 +1,4 @@
-import type { Booking, Branch, CreateBookingRequest, DaySlots } from './types';
+import type { Booking, Branch, BranchRequest, CreateBookingRequest, Credentials, DaySlots } from './types';
 
 /**
  * Error thrown for any non-2xx response. The backend always answers errors with an RFC 9457
@@ -56,5 +56,35 @@ export const api = {
     request<Booking>(`/api/bookings/${encodeURIComponent(reference)}/cancel`, {
       method: 'POST',
       body: JSON.stringify({ email }),
+    }),
+};
+
+/** HTTP Basic: "Basic " + base64("username:password"). Only safe over HTTPS, which any real deployment uses. */
+function authorization({ username, password }: Credentials) {
+  return { Authorization: `Basic ${btoa(`${username}:${password}`)}` };
+}
+
+/** Staff endpoints. Every call needs the staff login; a wrong or missing login gives ApiError with status 401. */
+export const adminApi = {
+  listBranches: (credentials: Credentials) =>
+    request<Branch[]>('/api/admin/branches', { headers: authorization(credentials) }),
+
+  createBranch: (credentials: Credentials, body: BranchRequest) =>
+    request<Branch>('/api/admin/branches', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: authorization(credentials),
+    }),
+
+  updateBranch: (credentials: Credentials, id: number, body: BranchRequest) =>
+    request<Branch>(`/api/admin/branches/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+      headers: authorization(credentials),
+    }),
+
+  bookingsOn: (credentials: Credentials, branchId: number, date: string) =>
+    request<Booking[]>(`/api/admin/branches/${branchId}/bookings?date=${encodeURIComponent(date)}`, {
+      headers: authorization(credentials),
     }),
 };

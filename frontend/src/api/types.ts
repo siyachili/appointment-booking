@@ -58,3 +58,27 @@ export interface CreateBookingRequest {
   customerPhone?: string;
   reason?: string;
 }
+
+// ---- Staff admin (/api/admin/**) ----
+
+export interface OpeningHoursRequest {
+  dayOfWeek: DayOfWeek;
+  openTime: string;
+  closeTime: string;
+}
+
+/** Body for creating or replacing a branch. Days missing from openingHours are closed. */
+export interface BranchRequest {
+  code: string;
+  name: string;
+  address: string;
+  city: string;
+  slotDurationMinutes: number;
+  openingHours: OpeningHoursRequest[];
+}
+
+/** The staff login. Kept in memory only (never in localStorage) and sent with every admin request. */
+export interface Credentials {
+  username: string;
+  password: string;
+}

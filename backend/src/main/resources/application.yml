@@ -11,6 +11,13 @@ spring:
       ddl-auto: validate   # Flyway owns the schema; Hibernate only checks the mapping matches it.
   flyway:
     enabled: true
+  security:
+    user:
+      # The staff account for the admin endpoints (/api/admin/**). The defaults are for local use only:
+      # set ADMIN_USERNAME and ADMIN_PASSWORD on any shared or public deployment.
+      name: ${ADMIN_USERNAME:admin}
+      password: ${ADMIN_PASSWORD:admin}
+      roles: ADMIN
   mail:
     host: ${MAIL_HOST:localhost}
     port: ${MAIL_PORT:1025}

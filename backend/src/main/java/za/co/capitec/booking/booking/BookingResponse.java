@@ -23,7 +23,7 @@ public record BookingResponse(
     public record BranchSummary(Long id, String name, String address, String city) {
     }
 
-    static BookingResponse from(Booking booking) {
+    public static BookingResponse from(Booking booking) {
         var branch = booking.getBranch();
         return new BookingResponse(
                 booking.getReference(),

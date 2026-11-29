@@ -75,3 +75,27 @@ button.danger { background: var(--danger); }
 .badge.confirmed { background: #e3f4e8; color: #1b6e34; }
 .badge.cancelled { background: #f0f2f5; color: var(--muted); }
 .result { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 8px; }
+
+/* ---- Staff admin ---- */
+h2 { font-size: 1.15rem; margin: 8px 0 0; color: var(--primary); }
+.page-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+.page-header h1 { margin: 0; }
+.actions { display: flex; gap: 12px; }
+button.small-button { margin-top: 0; padding: 6px 12px; font-size: 0.9rem; }
+.success { background: #e3f4e8; color: #1b6e34; border: 1px solid #b7e0c3; padding: 10px; border-radius: 6px; }
+.alert-line { margin: 0; }
+.alert-line + .alert-line { margin-top: 4px; }
+.mono { font-family: ui-monospace, monospace; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.table-wrap { overflow-x: auto; margin: 16px 0; }
+.table { width: 100%; border-collapse: collapse; }
+.table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 0.9rem; border-bottom: 2px solid var(--border); padding: 8px; }
+.table td { border-bottom: 1px solid var(--border); padding: 10px 8px; vertical-align: top; }
+.row-actions { display: flex; gap: 8px; justify-content: flex-end; }
+
+fieldset.hours { margin-top: 16px; }
+.hours-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; min-height: 48px; }
+.hours-row input[type='time'] { width: auto; }
+.hours-day { display: flex; align-items: center; gap: 8px; margin: 0; width: 130px; font-weight: 500; }
+.hours-day input { width: auto; margin: 0; }

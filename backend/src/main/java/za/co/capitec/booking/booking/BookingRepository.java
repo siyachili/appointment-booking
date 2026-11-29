@@ -7,6 +7,7 @@ import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 
@@ -23,4 +24,18 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
 
     @EntityGraph(attributePaths = "branch")
     Optional<Booking> findByReference(String reference);
+
+    /** All bookings (confirmed and cancelled) at a branch on a day, for the staff view. */
+    @EntityGraph(attributePaths = "branch")
+    List<Booking> findByBranchIdAndAppointmentDateOrderByStartTimeAsc(Long branchId, LocalDate date);
+
+    /** Confirmed bookings at a branch from a date onwards, earliest first. */
+    @Query("""
+            select b from Booking b
+            where b.branch.id = :branchId
+              and b.appointmentDate >= :fromDate
+              and b.status = za.co.capitec.booking.booking.BookingStatus.CONFIRMED
+            order by b.appointmentDate, b.startTime
+            """)
+    List<Booking> findConfirmedFrom(@Param("branchId") Long branchId, @Param("fromDate") LocalDate fromDate);
 }

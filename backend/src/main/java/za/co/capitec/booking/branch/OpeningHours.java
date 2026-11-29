@@ -47,6 +47,11 @@ public class OpeningHours {
         this.closeTime = closeTime;
     }
 
+    void changeTimes(LocalTime openTime, LocalTime closeTime) {
+        this.openTime = openTime;
+        this.closeTime = closeTime;
+    }
+
     void setBranch(Branch branch) {
         this.branch = branch;
     }

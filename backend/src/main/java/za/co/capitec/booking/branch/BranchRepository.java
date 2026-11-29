@@ -14,4 +14,6 @@ public interface BranchRepository extends JpaRepository<Branch, Long> {
 
     @EntityGraph(attributePaths = "openingHours")
     Optional<Branch> findWithOpeningHoursById(Long id);
+
+    Optional<Branch> findByCode(String code);
 }

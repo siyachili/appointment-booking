@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonFormat;
 
 import java.time.DayOfWeek;
 import java.time.LocalTime;
+import java.util.Comparator;
 import java.util.List;
 
 public record BranchResponse(
@@ -21,8 +22,9 @@ public record BranchResponse(
             @JsonFormat(pattern = "HH:mm") LocalTime closeTime) {
     }
 
-    static BranchResponse from(Branch branch) {
+    public static BranchResponse from(Branch branch) {
         List<OpeningHoursResponse> hours = branch.getOpeningHours().stream()
+                .sorted(Comparator.comparing(OpeningHours::getDayOfWeek))
                 .map(h -> new OpeningHoursResponse(h.getDayOfWeek(), h.getOpenTime(), h.getCloseTime()))
                 .toList();
         return new BranchResponse(branch.getId(), branch.getCode(), branch.getName(), branch.getAddress(),

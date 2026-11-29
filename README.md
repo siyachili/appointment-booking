@@ -6,12 +6,17 @@ A full-stack application for customers to book an appointment at a bank branch.
 - When the booking succeeds, the customer gets a **confirmation email**. The email is simulated: it lands in a local fake inbox.
 - A slot **can never be double-booked**. The database enforces this, so it holds even when many requests arrive at the same moment.
 - Customers can **look up and cancel** a booking with their reference number and email address. A cancelled slot becomes free again.
+- **Staff** sign in at `/admin` to add and edit branches and their opening hours, and to see who is booked at a branch on a day.
 
 | Booking form | Confirmation | Manage booking |
 |---|---|---|
 | ![Booking form](docs/screenshots/1-booking-form.png) | ![Confirmation](docs/screenshots/2-confirmation.png) | ![Cancelled](docs/screenshots/3-manage-cancelled.png) |
 
-**Tech stack:** Java 21, Spring Boot 4, Spring Data JPA (Hibernate), PostgreSQL 16, Flyway, React 19, TypeScript, Vite, JUnit 5, Testcontainers, Vitest, React Testing Library, Docker.
+| Staff: branches | Staff: edit opening hours | Staff: a day's bookings |
+|---|---|---|
+| ![Branch list](docs/screenshots/4-admin-branches.png) | ![Edit hours](docs/screenshots/5-admin-edit-hours.png) | ![Bookings](docs/screenshots/6-admin-bookings.png) |
+
+**Tech stack:** Java 21, Spring Boot 4, Spring Security, Spring Data JPA (Hibernate), PostgreSQL 16, Flyway, React 19, TypeScript, Vite, JUnit 5, Testcontainers, Vitest, React Testing Library, Docker.
 
 ---
 
@@ -26,6 +31,7 @@ docker compose up --build
 | What | URL |
 |---|---|
 | Web app | http://localhost:8080 |
+| Staff admin (user `admin`, password `admin`) | http://localhost:8080/admin |
 | API docs (Swagger UI) | http://localhost:8080/swagger-ui.html |
 | Fake email inbox (Mailpit) | http://localhost:8025 |
 | Health check | http://localhost:8080/actuator/health |
@@ -74,8 +80,9 @@ What is tested:
 
 - **`BookingRulesTest`** (unit test, no Spring) covers the date and time rules: building the slot grid, closed days, the booking window, times off the grid, and slots that have already passed.
 - **`BookingApiIntegrationTest`** calls the REST API against a real PostgreSQL. It checks status codes and JSON, validation errors, 409 on a taken slot, lookup and cancel, re-booking a cancelled slot, and that an email goes out only for successful bookings.
+- **`AdminBranchApiIntegrationTest`** covers the staff API: admin URLs need the login (401 without it, and no browser pop-up), creating a branch that customers can book at straight away, 409 on a duplicate code, 400 with field errors (including closing before opening and a day listed twice), new hours changing the slots, refusing hours that would strand an upcoming booking, and listing a day's bookings.
 - **`DoubleBookingConcurrencyTest`** has 20 threads book the same slot at the same instant. It asserts that **exactly one** succeeds and the database holds one row.
-- **Frontend tests** cover the booking flow, refreshing the slots after a 409, live field validation (an error appears on blur, clears on the keystroke that fixes it and comes back if the value breaks again), server field errors, look up and cancel, the Capitec header and the slot picker states.
+- **Frontend tests** cover the booking flow, refreshing the slots after a 409, live field validation (an error appears on blur, clears on the keystroke that fixes it and comes back if the value breaks again), server field errors, look up and cancel, the Capitec header, the slot picker states, and the staff page (wrong password, editing opening hours, checking a new branch before sending it, a day's bookings).
 
 The GitHub Actions workflow in `.github/workflows/ci.yml` runs all of these on every push.
 
@@ -102,6 +109,7 @@ cd frontend && npm install && npm run dev
 | `MAIL_HOST` / `MAIL_PORT` / `MAIL_FROM` | `localhost`, `1025`, `appointments@example.co.za` | SMTP settings |
 | `APP_TIME_ZONE` | `Africa/Johannesburg` | Time zone that decides what "today" and "now" are |
 | `BOOKING_MAX_DAYS_AHEAD` | `30` | How far ahead customers may book |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin`, `admin` | The staff login for `/admin` and `/api/admin/**`. **Set your own on any shared or public deployment.** |
 
 ---
 
@@ -119,6 +127,24 @@ Validation errors add an `errors` object (`{"customerEmail": "Please enter a val
 | `POST /api/bookings` | Create a booking | 201 | 400 (validation), 404 (branch), **409 (slot taken)**, 422 (closed / past / not a valid time) |
 | `POST /api/bookings/lookup` | Find a booking by `reference` + `email` | 200 | 404 |
 | `POST /api/bookings/{reference}/cancel` | Cancel (body: `email`) | 200 | 404, 422 (already cancelled / in the past) |
+
+**Staff endpoints** need the staff login with HTTP Basic (`curl -u admin:admin ...`). Without it they return 401.
+
+| Method & path | Purpose | Success | Errors |
+|---|---|---|---|
+| `GET /api/admin/branches` | List branches (the admin page also uses it to check the login) | 200 | 401 |
+| `POST /api/admin/branches` | Create a branch with its opening hours | 201 | 400, 401, 409 (code taken) |
+| `PUT /api/admin/branches/{id}` | Replace a branch's details and opening hours | 200 | 400, 401, 404, 409, 422 (would strand an upcoming booking) |
+| `GET /api/admin/branches/{id}/bookings?date=2026-12-08` | All bookings at the branch that day, with customer details | 200 | 401, 404 |
+
+A branch body looks like this. A day that is not listed is closed:
+
+```json
+{"code": "CPT-CBD", "name": "Cape Town CBD", "address": "10 Adderley Street", "city": "Cape Town",
+ "slotDurationMinutes": 30,
+ "openingHours": [{"dayOfWeek": "MONDAY", "openTime": "08:00", "closeTime": "17:00"},
+                  {"dayOfWeek": "SATURDAY", "openTime": "08:00", "closeTime": "13:00"}]}
+```
 
 Example:
 
@@ -139,9 +165,12 @@ curl -X POST http://localhost:8080/api/bookings -H 'Content-Type: application/js
       │  JSON over HTTP  (/api/...)
       ▼
 ┌──────────────────────── Spring Boot application ────────────────────────┐
-│  Controllers      BranchController, SlotController, BookingController   │  HTTP + validation only
+│  Security         /api/admin/** needs the staff login (HTTP Basic)      │
+│  Controllers      BranchController, SlotController, BookingController,  │  HTTP + validation only
+│                   AdminBranchController                                 │
 │        │                                                                │
-│  Services         BranchService, SlotService, BookingService            │  use cases, transactions
+│  Services         BranchService, SlotService, BookingService,           │  use cases, transactions
+│                   AdminBranchService                                    │
 │        │          BookingRules (date/time rules, pure Java)             │
 │        │                                                                │
 │  Repositories     BranchRepository, BookingRepository (Spring Data JPA) │  database access
@@ -158,14 +187,15 @@ The code is organised **by feature**, and each package has its own layers:
 backend/src/main/java/za/co/capitec/booking/
 ├── branch/         Branch + OpeningHours entities, repository, service, controller
 ├── booking/        Booking entity, BookingRules, SlotService, BookingService, controllers, DTOs, events
+├── admin/          Staff use cases: AdminBranchController, AdminBranchService, BranchRequest
 ├── notification/   BookingEmailListener (reacts to events), EmailService (builds/sends email)
 ├── common/         Exceptions + ApiExceptionHandler (exceptions → HTTP status + JSON)
-└── config/         Typed settings (AppProperties), Clock, @Async, SPA route forwarding
+└── config/         Typed settings (AppProperties), SecurityConfig, Clock, @Async, SPA route forwarding
 backend/src/main/resources/db/migration/   V1 schema, V2 sample branches
 frontend/src/
 ├── api/            client.ts (fetch wrapper, ApiError) and types.ts (mirror of the Java DTOs)
-├── pages/          BookingPage, ManageBookingPage
-├── components/     SlotPicker, BookingDetails, TextField
+├── pages/          BookingPage, ManageBookingPage, AdminPage (staff sign-in and branch list)
+├── components/     SlotPicker, BookingDetails, TextField, BranchForm, BranchBookings
 ├── assets/         capitec-logo.svg (bundled into the build, never hotlinked)
 ├── validation.ts   Client-side field rules that mirror the server's Bean Validation
 └── useFieldValidation.ts   Live validation hook (show on blur/submit, then re-check on every change)
@@ -231,9 +261,15 @@ The Dockerfile builds React, puts it in the Spring Boot jar, and serves everythi
 **10. Tests use a real database.**
 The double-booking guarantee lives in PostgreSQL, so the integration tests use **Testcontainers** with real PostgreSQL rather than an in-memory H2 database, which would behave differently.
 
+**11. A small, separate staff area, protected in the most conventional way.**
+Everything under `/api/admin/**` needs the `ADMIN` role; everything else stays public (`SecurityConfig`). The staff account is Spring Boot's built-in single user (`spring.security.user.*`), set through `ADMIN_USERNAME` / `ADMIN_PASSWORD`. The browser sends it with **HTTP Basic** on every request, so there is no session or cookie. That also means cross-site request forgery is not possible, so CSRF tokens are switched off. A wrong login returns the usual problem-details JSON **without** a `WWW-Authenticate` header, so the browser doesn't show its own pop-up on top of the page's sign-in form. The page keeps the login in memory only, so a refresh signs you out. The staff code lives in its own `admin` package, which uses the `branch` and `booking` packages but is not used by them.
+
+**12. Staff can't strand a customer's booking by changing the hours.**
+Slots are calculated from the opening hours (decision 2), so new hours apply to customers immediately. A change could leave an upcoming booking outside the new hours, or off the new slot grid (for example, 30-minute slots changed to 45). `AdminBranchService.updateBranch` checks every upcoming confirmed booking against the new grid. If any no longer fits, it rejects the whole change with 422 and the transaction rolls back, so nothing is saved. Staff must cancel those bookings first. Opening hours are updated row by row, not deleted and re-inserted, because Hibernate runs INSERTs before DELETEs on flush, and that would break the one-row-per-day unique constraint.
+
 ### What I would add for a real production release
 
-- **Staff/admin side** with authentication (Spring Security + the bank's identity provider) to manage branches, opening hours and holidays, and to see the day's bookings.
+- **Single sign-on for staff** through the bank's identity provider (OAuth2 / OpenID Connect) instead of one shared account, with roles per branch, an audit log of changes, and public holidays and one-off closures.
 - **Transactional outbox** for guaranteed email or SMS delivery, and appointment reminders.
 - **Rate limiting** and bot protection (CAPTCHA) on booking and lookup.
 - Public holidays and branch closures, per-branch time zones, and capacity for several consultants.

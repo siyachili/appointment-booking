@@ -1,4 +1,5 @@
 import { Link, NavLink, Route, Routes } from 'react-router';
+import AdminPage from './pages/AdminPage';
 import BookingPage from './pages/BookingPage';
 import ManageBookingPage from './pages/ManageBookingPage';
 import capitecLogo from './assets/capitec-logo.svg';
@@ -17,6 +18,7 @@ export default function App() {
           <nav>
             <NavLink to="/" end>Book</NavLink>
             <NavLink to="/manage">Manage booking</NavLink>
+            <NavLink to="/admin">Staff</NavLink>
           </nav>
         </div>
       </header>
@@ -24,6 +26,7 @@ export default function App() {
         <Routes>
           <Route path="/" element={<BookingPage />} />
           <Route path="/manage" element={<ManageBookingPage />} />
+          <Route path="/admin" element={<AdminPage />} />
         </Routes>
       </main>
     </div>
