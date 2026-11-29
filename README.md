@@ -62,7 +62,7 @@ What is tested:
 - **`BookingRulesTest`** (unit test, no Spring) covers the date and time rules: building the slot grid, closed days, the booking window, times off the grid, and slots that have already passed.
 - **`BookingApiIntegrationTest`** calls the REST API against a real PostgreSQL. It checks status codes and JSON, validation errors, 409 on a taken slot, lookup and cancel, re-booking a cancelled slot, and that an email goes out only for successful bookings.
 - **`DoubleBookingConcurrencyTest`** has 20 threads book the same slot at the same instant. It asserts that **exactly one** succeeds and the database holds one row.
-- **Frontend tests** cover the booking flow, refreshing the slots after a 409, showing field errors, look up and cancel, and the slot picker states.
+- **Frontend tests** cover the booking flow, refreshing the slots after a 409, live field validation (an error appears on blur, clears on the keystroke that fixes it and comes back if the value breaks again), server field errors, look up and cancel, the Capitec header and the slot picker states.
 
 The GitHub Actions workflow in `.github/workflows/ci.yml` runs all of these on every push.
 
@@ -152,7 +152,10 @@ backend/src/main/resources/db/migration/   V1 schema, V2 sample branches
 frontend/src/
 ├── api/            client.ts (fetch wrapper, ApiError) and types.ts (mirror of the Java DTOs)
 ├── pages/          BookingPage, ManageBookingPage
-└── components/     SlotPicker, BookingDetails
+├── components/     SlotPicker, BookingDetails, TextField
+├── assets/         capitec-logo.svg (bundled into the build, never hotlinked)
+├── validation.ts   Client-side field rules that mirror the server's Bean Validation
+└── useFieldValidation.ts   Live validation hook (show on blur/submit, then re-check on every change)
 ```
 
 ### Data model
@@ -203,6 +206,8 @@ All "today" and "now" decisions use the `Africa/Johannesburg` time zone through 
 
 **7. Errors follow one consistent contract.**
 Every error is a problem-details JSON. The status codes have distinct meanings: 400 means the input is malformed, 404 means not found, 409 means the slot was taken by someone else, and 422 means the request is valid but breaks a business rule. The frontend shows the `detail` message directly, and on a 409 it reloads the slots.
+
+The frontend also checks the name, email and phone fields itself, using the same rules as the server, so the user gets instant feedback. A field's error appears once the user leaves the field (or submits), and from then on it is re-checked on every keystroke: it disappears as soon as the value is valid and comes back if it becomes invalid again. These checks are only for the user's convenience; the server stays the source of truth.
 
 **8. Flyway owns the schema.**
 Flyway creates the schema from versioned SQL files, and Hibernate only *validates* it (`ddl-auto: validate`). Schema changes are reviewed and repeatable, and the constraints are visible in plain SQL.
