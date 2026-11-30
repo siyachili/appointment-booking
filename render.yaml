@@ -1,6 +1,6 @@
 # Render "Blueprint": tells Render how to run the live demo (https://render.com/docs/blueprint-spec).
-# Render builds the same Dockerfile used locally. The database is a free Neon PostgreSQL instance,
-# so the three DB_* values are secrets you paste into the Render dashboard (sync: false = not stored here).
+# Render builds the same Dockerfile used locally and creates a free PostgreSQL database next to it.
+# No secret is stored here: Render fills in the database login and generates the admin password itself.
 services:
   - type: web
     name: appointment-booking
@@ -12,17 +12,32 @@ services:
     envVars:
       - key: PORT
         value: "8080"   # the port the app listens on (Render routes traffic to it)
+      # Spring resolves the ${...} placeholders below from the DB_HOST / DB_PORT / DB_NAME variables.
       - key: DB_URL
-        sync: false     # e.g. jdbc:postgresql://<neon-host>/neondb?sslmode=require
+        value: jdbc:postgresql://${DB_HOST}:${DB_PORT}/${DB_NAME}
+      - key: DB_HOST
+        fromDatabase: { name: appointment-booking-db, property: host }
+      - key: DB_PORT
+        fromDatabase: { name: appointment-booking-db, property: port }
+      - key: DB_NAME
+        fromDatabase: { name: appointment-booking-db, property: database }
       - key: DB_USERNAME
-        sync: false
+        fromDatabase: { name: appointment-booking-db, property: user }
       - key: DB_PASSWORD
-        sync: false
+        fromDatabase: { name: appointment-booking-db, property: password }
       - key: ADMIN_PASSWORD
-        sync: false     # password for the admin pages; the public demo must never use the default
+        generateValue: true   # random password for the admin pages (shown in the Render dashboard)
       - key: EMAIL_MODE
         value: LOG      # no mail server in the demo: confirmation emails are written to the Render logs
       - key: JAVA_TOOL_OPTIONS
         value: -Xmx256m -XX:+UseSerialGC   # keep the JVM inside the free plan's 512 MB of memory
       - key: SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
         value: "5"      # a small demo does not need the default 10 database connections
+
+databases:
+  - name: appointment-booking-db
+    plan: free          # Render's free PostgreSQL runs for 30 days
+    region: frankfurt
+    databaseName: booking
+    user: booking
+    postgresMajorVersion: "16"

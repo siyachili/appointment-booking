@@ -56,18 +56,15 @@ docker run -p 8080:8080 \
   appointment-booking
 ```
 
-### Hosting a live demo (Render + Neon, free tiers)
+### Hosting a live demo (Render, free tier)
 
-The same `Dockerfile` runs on [Render](https://render.com). `render.yaml` describes the service, and the database is a free [Neon](https://neon.tech) PostgreSQL instance.
+The same `Dockerfile` runs on [Render](https://render.com). `render.yaml` is a Render Blueprint: it describes the web service and a free PostgreSQL database, and wires them together.
 
-1. In Neon, create a project and copy its connection details.
-2. In Render, choose **New > Blueprint**, select this repository, and fill in the secrets:
-   - `DB_URL`: `jdbc:postgresql://<neon-host>/<database>?sslmode=require`
-   - `DB_USERNAME` and `DB_PASSWORD`: the Neon user and password.
-   - `ADMIN_PASSWORD`: a strong password of your choice for the admin pages, so the public demo never uses the default.
+1. In Render, choose **New > Blueprint** and select this repository.
+2. Click **Deploy Blueprint**. Nothing needs to be typed in: Render fills in the database login and generates a random `ADMIN_PASSWORD` (shown under the service's **Environment** tab).
 3. Render builds the image and starts the app. Flyway creates the tables on first start.
 
-In the demo, confirmation emails are written to the Render logs (`EMAIL_MODE=LOG`). A free Render service sleeps after 15 minutes without traffic, so the first request after a pause takes about a minute.
+In the demo, confirmation emails are written to the Render logs (`EMAIL_MODE=LOG`). A free Render service sleeps after 15 minutes without traffic, so the first request after a pause takes about a minute. Render's free database runs for 30 days; any other PostgreSQL works by setting `DB_URL`, `DB_USERNAME` and `DB_PASSWORD` instead.
 
 ## 2. Running the tests
 
